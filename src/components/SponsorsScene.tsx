@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { motion } from "framer-motion";
-import { ArrowLeft, ChevronRight, Shuffle, Users } from "lucide-react";
+import { ArrowLeft, ChevronRight, Music2, Shuffle, Users } from "lucide-react";
 
 type ParticleKind = "bokeh" | "spark" | "star";
 
@@ -110,11 +110,15 @@ export function SponsorsScene({
   onEditDraw,
   onContinue,
   showcase = false,
+  musicEnabled = true,
+  onToggleMusic,
 }: {
   onEditTeams?: () => void;
   onEditDraw: () => void;
   onContinue: () => void;
   showcase?: boolean;
+  musicEnabled?: boolean;
+  onToggleMusic?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -280,6 +284,25 @@ export function SponsorsScene({
         className="sponsors-particles"
         aria-hidden="true"
       />
+      {onToggleMusic && (
+        <button
+          type="button"
+          className="sponsors-music-btn"
+          title={
+            musicEnabled
+              ? "Desactivar música de fondo"
+              : "Activar música de fondo"
+          }
+          aria-label={
+            musicEnabled
+              ? "Desactivar música de fondo"
+              : "Activar música de fondo"
+          }
+          onClick={onToggleMusic}
+        >
+          <Music2 className={musicEnabled ? "music-active" : "music-muted"} />
+        </button>
+      )}
       <div className="sponsors-left-actions">
         {!showcase && onEditTeams && (
           <button

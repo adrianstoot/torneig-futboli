@@ -2267,6 +2267,42 @@
   height: 100%;
   pointer-events: none;
 }
+.sponsors-music-btn {
+  position: absolute;
+  z-index: 4;
+  top: var(--arena-vh-1_5);
+  right: var(--arena-vw-1_5);
+  width: var(--arena-vh-4);
+  height: var(--arena-vh-4);
+  min-width: 34px;
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid #5bd2ff88;
+  background: #00172dcc;
+  color: #fff;
+  cursor: pointer;
+  opacity: 0.82;
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease,
+    border-color 0.18s ease;
+}
+.sponsors-music-btn:hover {
+  opacity: 1;
+  transform: scale(1.06);
+  border-color: #ffe36e;
+}
+.sponsors-music-btn .music-active {
+  color: #ffe531;
+  filter: drop-shadow(0 0 5px #ffe53188);
+}
+.sponsors-music-btn .music-muted {
+  color: #89a8c2;
+  opacity: 0.72;
+}
 .sponsors-left-actions {
   position: absolute;
   z-index: 4;

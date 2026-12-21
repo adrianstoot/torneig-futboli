@@ -167,10 +167,17 @@ export function BroadcastApp() {
         : "live";
     setView(v);
   }, [s.settings.view]);
+  const resumeMusicIfAllowed = () => {
+    const audio = musicRef.current;
+    if (!audio || !musicEnabled) return;
+    audio.muted = false;
+    audio.volume = 0.42;
+    void audio.play().catch(() => undefined);
+  };
   useEffect(() => {
     const audio = musicRef.current;
     if (!audio) return;
-    if (!musicEnabled || !started || isVideoPlaying) {
+    if (!musicEnabled || isVideoPlaying) {
       audio.pause();
       return;
     }
@@ -184,12 +191,28 @@ export function BroadcastApp() {
     };
     tryPlay();
     window.addEventListener("pointerdown", tryPlay);
+    window.addEventListener("click", tryPlay);
     window.addEventListener("keydown", tryPlay);
     return () => {
       window.removeEventListener("pointerdown", tryPlay);
+      window.removeEventListener("click", tryPlay);
       window.removeEventListener("keydown", tryPlay);
     };
-  }, [musicEnabled, started, isVideoPlaying]);
+  }, [musicEnabled, isVideoPlaying]);
+  const toggleBackgroundMusic = () => {
+    const next = !musicEnabled;
+    setMusicEnabled(next);
+    localStorage.setItem("futboli-background-music", next ? "on" : "off");
+    const audio = musicRef.current;
+    if (!audio) return;
+    if (!next) {
+      audio.pause();
+    } else if (!isVideoPlaying) {
+      audio.muted = false;
+      audio.volume = 0.42;
+      void audio.play().catch(() => undefined);
+    }
+  };
   const advancePhase = () =>
     run(async () => {
       await commit((current) => {
@@ -219,6 +242,7 @@ export function BroadcastApp() {
     transitionFinishing.current = true;
     if (tournamentTransition === "instructions") {
       setTournamentTransition(null);
+      resumeMusicIfAllowed();
       return;
     }
     if (tournamentTransition === "opening") {
@@ -230,6 +254,7 @@ export function BroadcastApp() {
         setNotice(getState().events.at(-1) || null);
       }).finally(() => {
         setTournamentTransition(null);
+        resumeMusicIfAllowed();
       });
       return;
     }
@@ -244,10 +269,12 @@ export function BroadcastApp() {
         setNotice(getState().events.at(-1) || null);
       }).finally(() => {
         setTournamentTransition(null);
+        resumeMusicIfAllowed();
       });
       return;
     }
     setTournamentTransition(null);
+    resumeMusicIfAllowed();
   };
   useEffect(() => {
     if (s.phase === "CHAMPION") setView("champion");
@@ -383,23 +410,7 @@ export function BroadcastApp() {
                 ? "Desactivar música de fondo"
                 : "Activar música de fondo"
             }
-            onClick={() => {
-              const next = !musicEnabled;
-              setMusicEnabled(next);
-              localStorage.setItem(
-                "futboli-background-music",
-                next ? "on" : "off",
-              );
-              const audio = musicRef.current;
-              if (!audio) return;
-              if (!next) {
-                audio.pause();
-              } else if (started && !isVideoPlaying) {
-                audio.muted = false;
-                audio.volume = 0.42;
-                void audio.play().catch(() => undefined);
-              }
-            }}
+            onClick={toggleBackgroundMusic}
           >
             <Music2 className={musicEnabled ? "music-active" : "music-muted"} />
           </button>
@@ -553,6 +564,8 @@ export function BroadcastApp() {
           <SponsorsScene
             key="sponsors"
             showcase={started}
+            musicEnabled={musicEnabled}
+            onToggleMusic={toggleBackgroundMusic}
             onEditTeams={started ? undefined : () => setPanel("teams")}
             onEditDraw={() => setDrawBoardOpen(true)}
             onContinue={() => {
@@ -742,11 +755,7 @@ export function BroadcastApp() {
                   setDrawBoardOpen(false);
                   setView("live");
                   if (target === "DRAW") {
-                    musicRef.current?.pause();
                     setTournamentTransition("sponsors");
-                  } else if (target === "SETUP") {
-                    musicRef.current?.pause();
-                    setTournamentTransition(null);
                   } else {
                     setTournamentTransition(null);
                   }
@@ -754,7 +763,6 @@ export function BroadcastApp() {
                 onReset={() => {
                   setPanel(null);
                   setDrawBoardOpen(false);
-                  musicRef.current?.pause();
                   setTournamentTransition(null);
                   setView("live");
                 }}
