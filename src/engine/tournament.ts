@@ -208,9 +208,9 @@ export function qualifiers(s: State): Standing[] {
   };
   return rows.sort(
     (a, b) =>
-      b.points / divisor(b) - a.points / divisor(a) ||
-      b.diff / divisor(b) - a.diff / divisor(a) ||
-      b.gf / divisor(b) - a.gf / divisor(a) ||
+      b.points * divisor(a) - a.points * divisor(b) ||
+      b.diff * divisor(a) - a.diff * divisor(b) ||
+      b.gf * divisor(a) - a.gf * divisor(b) ||
       manual(a.id) - manual(b.id) ||
       a.id.localeCompare(b.id),
   );
@@ -370,6 +370,39 @@ function roundName(n: number): Phase {
 }
 export function rewind(input: State, phase: Phase): State {
   const s = structuredClone(input);
+  if (phase === "SETUP") {
+    s.phase = "SETUP";
+    s.matches = [];
+    s.seeds = [];
+    s.byes = [];
+    s.champion = null;
+    s.settings.tieOrder = [];
+    s.teams = s.teams.map((t) => ({ ...t, group: null }));
+    return event(
+      s,
+      "info",
+      "Tornat a inscripcions",
+      "Les parelles es mantenen per a poder modificar-les abans del sorteig.",
+    );
+  }
+  if (phase === "DRAW") {
+    if (s.teams.length < 6) throw Error("Calen almenys 6 parelles.");
+    s.phase = "DRAW";
+    s.matches = [];
+    s.seeds = [];
+    s.byes = [];
+    s.champion = null;
+    s.settings.tieOrder = [];
+    if (s.teams.some((t) => t.group === null)) {
+      s.teams = s.teams.map((t, i) => ({ ...t, group: tables[i % 3] }));
+    }
+    return event(
+      s,
+      "info",
+      "Tornat al sorteig",
+      "Els grups es mantenen preparats per a revisar-los abans de començar.",
+    );
+  }
   const order: Phase[] = [
     "GROUP_STAGE",
     "PRELIMINARY",
@@ -387,7 +420,10 @@ export function rewind(input: State, phase: Phase): State {
   if (phase === "GROUP_STAGE") {
     s.seeds = [];
     s.byes = [];
-    if (s.matches.every((m) => m.status === "completed"))
+    if (
+      s.matches.length > 0 &&
+      s.matches.every((m) => m.status === "completed")
+    )
       s.phase = "GROUP_STAGE_COMPLETE";
   } else if (phase === "PRELIMINARY") {
     const active = new Set(
@@ -395,6 +431,7 @@ export function rewind(input: State, phase: Phase): State {
     );
     s.byes = s.seeds.filter((id) => !active.has(id));
   } else s.byes = [];
+  activate(s);
   return event(
     s,
     "info",

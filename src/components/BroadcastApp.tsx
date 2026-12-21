@@ -7,22 +7,18 @@ import {
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity,
-  BarChart3,
+  BellRing,
   Check,
   ChevronRight,
-  Download,
-  FlaskConical,
+  Columns3,
   History,
   Maximize,
   Music2,
-  Pause,
-  Play,
   Plus,
   Radio,
-  RotateCcw,
   Settings,
   Shuffle,
+  Sparkles,
   Trophy,
   Users,
   Volume2,
@@ -32,10 +28,8 @@ import {
 import {
   useTournament,
   commit,
-  exportTournament,
   getState,
   recoveryError,
-  undo,
 } from "../store";
 import {
   addTeam,
@@ -43,30 +37,34 @@ import {
   draw,
   event,
   hasSeedTies,
-  qualifiers,
   queue,
   saveResult,
   standings,
   startGroups,
   validateGames,
-  validateState,
 } from "../engine/tournament";
 import {
-  initialState,
   phaseNames,
   tables,
   uid,
   type Game,
   type Match,
+  type Phase,
   type State,
   type TableId,
   type Team,
 } from "../engine/types";
-import { simulateRound } from "../engine/practice";
 import { useEventAudio } from "../audio";
 import { GlobalButtonAudio } from "./GlobalButtonAudio";
 import { Table3D } from "./Table3D";
 import { MascotActor } from "./MascotActor";
+import { SponsorsScene } from "./SponsorsScene";
+import { DrawResultBoard } from "./DrawResultBoard";
+import {
+  OpeningVideoSequence,
+  SingleVideoOverlay,
+} from "./OpeningVideoSequence";
+import { QuickSettings } from "./QuickSettings";
 import { Standings, TrophyArt, teamName } from "./TV";
 import { MatchCard } from "./TournamentViews";
 import {
@@ -74,17 +72,17 @@ import {
   Draw,
   ResultEditor,
   Results,
-  SettingsPanel,
   TieResolver,
 } from "./Admin";
 
-type View = "live" | "standings" | "final" | "champion";
+type View = "live" | "final" | "champion";
 type Panel = "teams" | "settings" | "results" | "ties" | null;
-type Transition = "opening" | "qualification" | null;
-const views = [
-  { id: "live", label: "Seguiment en directe", Icon: Radio },
-  { id: "standings", label: "Classificació", Icon: BarChart3 },
-] as const;
+type Transition =
+  | "sponsors"
+  | "opening"
+  | "instructions"
+  | "qualification"
+  | null;
 
 export function BroadcastApp() {
   const s = useTournament();
@@ -104,18 +102,21 @@ export function BroadcastApp() {
   const [notice, setNotice] = useState<State["events"][number] | null>(null);
   const [interaction, setInteraction] = useState("");
   const [artReady, setArtReady] = useState(false);
-  const [focusMode, setFocusMode] = useState(false);
   const [tournamentTransition, setTournamentTransition] =
     useState<Transition>(null);
+  const [drawBoardOpen, setDrawBoardOpen] = useState(false);
   const transitionFinishing = useRef(false);
   const [musicEnabled, setMusicEnabled] = useState(
     () => localStorage.getItem("futboli-background-music") !== "off",
   );
-  const [musicStarted, setMusicStarted] = useState(false);
   const musicRef = useRef<HTMLAudioElement>(null);
   const [clock, setClock] = useState(Date.now());
   const last = s.events.at(-1);
   const started = !["SETUP", "DRAW"].includes(s.phase);
+  const isVideoPlaying =
+    tournamentTransition === "opening" ||
+    tournamentTransition === "instructions" ||
+    tournamentTransition === "qualification";
   const round = s.matches.filter((m) => m.phase === s.phase);
   const roundDone =
     round.length > 0 && round.every((m) => m.status === "completed");
@@ -143,7 +144,7 @@ export function BroadcastApp() {
   useEffect(() => {
     const image = new Image();
     image.onload = () => setArtReady(true);
-    image.src = `${import.meta.env.BASE_URL}assets/arena-background.png`;
+    image.src = `${import.meta.env.BASE_URL}assets/arena-background.jpg`;
   }, []);
   useEffect(() => {
     const timer = setInterval(() => setClock(Date.now()), 1000);
@@ -160,44 +161,35 @@ export function BroadcastApp() {
     return () => clearTimeout(timer);
   }, [last?.id]);
   useEffect(() => {
-    if (!s.settings.auto || !started || s.phase === "CHAMPION" || panel) return;
-    const pages: View[] = ["live", "standings"];
-    const timer = setInterval(() => {
-      if (document.activeElement?.matches("input,textarea")) return;
-      setView((v) => pages[(pages.indexOf(v) + 1) % pages.length]);
-    }, s.settings.seconds * 1000);
-    return () => clearInterval(timer);
-  }, [s.settings.auto, s.settings.seconds, s.phase, panel, started]);
-  useEffect(() => {
     const v =
-      s.settings.view === "upcoming" ||
-      s.settings.view === "qualified" ||
-      s.settings.view === "bracket"
-        ? "standings"
-        : (s.settings.view as View);
-    if (["live", "standings", "final", "champion"].includes(v))
-      setView(v);
+      s.settings.view === "final" || s.settings.view === "champion"
+        ? (s.settings.view as View)
+        : "live";
+    setView(v);
   }, [s.settings.view]);
   useEffect(() => {
     const audio = musicRef.current;
-    if (!audio || !musicStarted) return;
-    if (!musicEnabled || tournamentTransition) {
+    if (!audio) return;
+    if (!musicEnabled || !started || isVideoPlaying) {
       audio.pause();
       return;
     }
-    // Keep the soundtrack under the interface clicks and referee whistle.
-    audio.volume = 0.24;
-    void audio.play().catch(() => undefined);
-  }, [musicEnabled, musicStarted, tournamentTransition]);
-  const changeView = (v: View) => {
-    setView(v);
-    void run(() =>
-      commit(
-        (x) => ({ ...x, settings: { ...x.settings, view: v, auto: false } }),
-        false,
-      ),
-    );
-  };
+    audio.muted = false;
+    audio.volume = 0.42;
+    const tryPlay = () => {
+      if (!audio.paused) return;
+      audio.muted = false;
+      audio.volume = 0.42;
+      void audio.play().catch(() => undefined);
+    };
+    tryPlay();
+    window.addEventListener("pointerdown", tryPlay);
+    window.addEventListener("keydown", tryPlay);
+    return () => {
+      window.removeEventListener("pointerdown", tryPlay);
+      window.removeEventListener("keydown", tryPlay);
+    };
+  }, [musicEnabled, started, isVideoPlaying]);
   const advancePhase = () =>
     run(async () => {
       await commit((current) => {
@@ -207,7 +199,7 @@ export function BroadcastApp() {
       });
       setNotice(getState().events.at(-1) || null);
       const phase = getState().phase;
-      setView(phase === "CHAMPION" ? "champion" : "standings");
+      setView(phase === "CHAMPION" ? "champion" : "live");
       setPanel(null);
     });
   const beginQualificationTransition = () => {
@@ -218,12 +210,29 @@ export function BroadcastApp() {
       return;
     }
     transitionFinishing.current = false;
+    musicRef.current?.pause();
     setPanel(null);
     setTournamentTransition("qualification");
   };
   const finishTournamentTransition = () => {
     if (transitionFinishing.current) return;
     transitionFinishing.current = true;
+    if (tournamentTransition === "instructions") {
+      setTournamentTransition(null);
+      return;
+    }
+    if (tournamentTransition === "opening") {
+      void run(async () => {
+        await commit((current) =>
+          current.phase === "DRAW" ? startGroups(current) : current,
+        );
+        setView("live");
+        setNotice(getState().events.at(-1) || null);
+      }).finally(() => {
+        setTournamentTransition(null);
+      });
+      return;
+    }
     if (tournamentTransition === "qualification") {
       void run(async () => {
         await commit((current) => {
@@ -231,37 +240,14 @@ export function BroadcastApp() {
             throw Error("La fase de grups ha canviat. Revisa el torneig.");
           return advance(advance(current));
         });
-        setView("standings");
+        setView("live");
         setNotice(getState().events.at(-1) || null);
       }).finally(() => {
         setTournamentTransition(null);
-        setMusicStarted(true);
       });
       return;
     }
     setTournamentTransition(null);
-    setMusicStarted(true);
-  };
-  const simulateCurrentPhase = async () => {
-    await commit((current) => {
-      if (current.phase !== s.phase)
-        throw Error("La fase ha canviat. Revisa els partits abans de simular.");
-      const simulated = simulateRound(current);
-      if (
-        [
-          "PRELIMINARY",
-          "ROUND_OF_16",
-          "QUARTER_FINALS",
-          "SEMI_FINALS",
-        ].includes(simulated.phase) &&
-        simulated.matches
-          .filter((match) => match.phase === simulated.phase)
-          .every((match) => match.status === "completed")
-      )
-        return advance(simulated);
-      return simulated;
-    });
-    setView(getState().phase === "CHAMPION" ? "champion" : "standings");
   };
   useEffect(() => {
     if (s.phase === "CHAMPION") setView("champion");
@@ -273,22 +259,20 @@ export function BroadcastApp() {
   }, [interaction]);
   const guide = buildGuide(s, tied, roundDone);
   const finalMatch = s.matches.find((m) => m.phase === "FINAL");
-  const tickerEntries = !started
-    ? [
-        s.phase === "DRAW"
-          ? "SORTEIG FET! REVISEU LES PARELLES DE CADA FUTBOLÍ I PREPAREU-VOS PER A JUGAR"
-          : "APUNTA LES PARELLES DEL TORNEIG",
-      ]
-    : s.phase === "FINAL" && finalMatch
-      ? [
-          `GRAN FINAL · FUTBOLÍ ${finalMatch.table} · ${teamName(s, finalMatch.a)} VS ${teamName(s, finalMatch.b)} · AL MILLOR DE 3 PARTIDES`,
-        ]
-      : tables.map((table) => {
-          const upcoming = queue(s, table)[1];
-          return upcoming
-            ? `FUTBOLÍ ${table} · QUE ES PREPAREN: ${teamName(s, upcoming.a)} VS ${teamName(s, upcoming.b)}`
-            : `FUTBOLÍ ${table} · ${queue(s, table).length ? "ÚLTIM PARTIT D’ESTA FASE EN JOC" : "ESPERANT LA SEGÜENT FASE"}`;
-        });
+  const hasDrawGroups = s.teams.some((t) => t.group !== null);
+  const upcomingByTable = tables.map((table) => {
+    const q = queue(s, table);
+    const groupDone =
+      s.phase === "GROUP_STAGE" &&
+      q.length === 0 &&
+      s.matches.some((m) => m.phase === "GROUP_STAGE" && m.table === table);
+    return {
+      table,
+      next: q[1] || null,
+      playing: Boolean(q[0]),
+      groupDone,
+    };
+  });
   const guideAction = () => {
     if (s.phase === "SETUP") void run(() => commit(draw));
     else if (s.phase === "DRAW") void run(() => commit(startGroups));
@@ -323,14 +307,19 @@ export function BroadcastApp() {
         return draw({ ...current, teams });
       });
       transitionFinishing.current = false;
-      setTournamentTransition("opening");
+      setTournamentTransition("sponsors");
     });
   return (
     <div
-      className={`arena-app ${artReady ? "art-ready" : ""} ${started ? "tournament-started" : "pre-tournament"} ${focusMode ? "audience-focus" : ""} view-${view}`}
+      className={`arena-app ${artReady ? "art-ready" : ""} ${started ? "tournament-started" : "pre-tournament"} view-${view}`}
     >
       <GlobalButtonAudio enabled={s.settings.sound} />
-      <div className="arena-backdrop" />
+      <div
+        className="arena-backdrop"
+        style={{
+          backgroundImage: `url("${import.meta.env.BASE_URL}assets/arena-background.jpg")`,
+        }}
+      />
       <div className="arena-energy" aria-hidden="true">
         <i />
         <i />
@@ -401,6 +390,15 @@ export function BroadcastApp() {
                 "futboli-background-music",
                 next ? "on" : "off",
               );
+              const audio = musicRef.current;
+              if (!audio) return;
+              if (!next) {
+                audio.pause();
+              } else if (started && !isVideoPlaying) {
+                audio.muted = false;
+                audio.volume = 0.42;
+                void audio.play().catch(() => undefined);
+              }
             }}
           >
             <Music2 className={musicEnabled ? "music-active" : "music-muted"} />
@@ -455,7 +453,7 @@ export function BroadcastApp() {
                 s={s}
                 table={table}
                 view={view}
-                controls={!focusMode}
+                controls
                 onInteraction={setInteraction}
                 onSave={async (match, games) => {
                   await commit((x) => {
@@ -492,34 +490,53 @@ export function BroadcastApp() {
           )}
         </main>
       )}
-      <div className="arena-guide">
-        <div className="guide-avatar">
-          <MascotActor
-            mood={
-              s.phase === "CHAMPION"
-                ? "celebrate"
-                : notice?.kind === "result"
-                  ? "celebrate"
-                  : "point"
-            }
-          />
+      <div className="arena-guide" aria-label="Pròximes parelles a preparar-se">
+        <div className="prep-badge">
+          <BellRing />
+          <span>{started ? "A PREPARAR-SE" : "TORNEIG 2027"}</span>
         </div>
-        <div className="ticker-window" aria-label="Ròtul del torneig">
-          <div className="ticker-track">
-            {[0, 1].map((copy) => (
-              <div className="ticker-cycle" key={copy} aria-hidden={copy === 1}>
-                {tickerEntries.map((entry, index) => (
-                  <span key={`${copy}-${index}`}>
-                    {entry}
-                    <b>✦</b>
+        {!started ? (
+          <div className="prep-banner-text">
+            {s.phase === "DRAW"
+              ? "Sorteig realitzat · Reviseu els grups i comenceu el torneig"
+              : "Inscriu les parelles (de 6 a 30) per a iniciar el sorteig"}
+          </div>
+        ) : s.phase === "FINAL" && finalMatch ? (
+          <div className="prep-banner-text is-final">
+            <b>GRAN FINAL · FUTBOLÍ {finalMatch.table}</b>
+            <span>
+              {teamName(s, finalMatch.a)} <em>VS</em> {teamName(s, finalMatch.b)}
+            </span>
+          </div>
+        ) : (
+          <div className="prep-grid">
+            {upcomingByTable.map(({ table, next, playing, groupDone }) => (
+              <div
+                key={table}
+                className={`prep-slot table-${table} ${next ? "" : "is-idle"}`}
+              >
+                <span className="prep-table">F{table}</span>
+                {next ? (
+                  <div className="prep-match">
+                    <b title={teamName(s, next.a)}>{teamName(s, next.a)}</b>
+                    <em>VS</em>
+                    <b title={teamName(s, next.b)}>{teamName(s, next.b)}</b>
+                  </div>
+                ) : (
+                  <span className="prep-idle">
+                    {playing
+                      ? "Últim partit en joc"
+                      : groupDone
+                        ? "Grup completat"
+                        : "Esperant ronda"}
                   </span>
-                ))}
+                )}
               </div>
             ))}
           </div>
-        </div>
-        <div className="guide-actions">
-          {guide.action && (s.phase as string) !== "SETUP" && (
+        )}
+        {guide.action && (s.phase as string) !== "SETUP" && (
+          <div className="guide-actions">
             <button
               className="arena-primary"
               disabled={busy || (s.phase === "SETUP" && s.teams.length < 6)}
@@ -528,66 +545,78 @@ export function BroadcastApp() {
               {guide.action}
               <ChevronRight />
             </button>
-          )}
-          {view === "standings" &&
-            [
-              "GROUP_STAGE",
-              "PRELIMINARY",
-              "ROUND_OF_16",
-              "QUARTER_FINALS",
-              "SEMI_FINALS",
-              "FINAL",
-            ].includes(s.phase) &&
-            round.some((m) => m.status !== "completed") && (
-              <button
-                className="arena-secondary"
-                disabled={busy || !!tournamentTransition}
-                onClick={() =>
-                  confirm(
-                    "SIMULAR FASE",
-                    "Es generaran resultats ficticis per als partits pendents i el torneig quedarà marcat com a mode prova. Podràs desfer l’acció. En les eliminatòries es prepararà la ronda següent automàticament.",
-                    simulateCurrentPhase,
-                  )
-                }
-              >
-                <FlaskConical />
-                SIMULAR FASE
-              </button>
-            )}
-        </div>
+          </div>
+        )}
       </div>
       <AnimatePresence>
-        {tournamentTransition && (
-          <motion.div
+        {tournamentTransition === "sponsors" ? (
+          <SponsorsScene
+            key="sponsors"
+            showcase={started}
+            onEditTeams={started ? undefined : () => setPanel("teams")}
+            onEditDraw={() => setDrawBoardOpen(true)}
+            onContinue={() => {
+              if (started) {
+                setDrawBoardOpen(false);
+                setTournamentTransition(null);
+                return;
+              }
+              if (s.phase === "DRAW") {
+                const sizes = tables.map(
+                  (g) => s.teams.filter((t) => t.group === g).length,
+                );
+                if (
+                  s.teams.length < 6 ||
+                  s.teams.some((t) => t.group === null) ||
+                  Math.min(...sizes) < 2 ||
+                  Math.max(...sizes) - Math.min(...sizes) > 1
+                ) {
+                  setError(
+                    "Equilibra els grups (6–30 parelles, màxim una de diferència) abans de començar.",
+                  );
+                  return;
+                }
+              }
+              setError("");
+              musicRef.current?.pause();
+              transitionFinishing.current = false;
+              setDrawBoardOpen(false);
+              setTournamentTransition((current) =>
+                current === "sponsors" ? "opening" : current,
+              );
+            }}
+          />
+        ) : tournamentTransition === "opening" ? (
+          <OpeningVideoSequence
+            key="opening"
+            busy={busy}
+            onComplete={finishTournamentTransition}
+          />
+        ) : tournamentTransition === "instructions" ? (
+          <SingleVideoOverlay
+            key="instructions"
+            src={`${import.meta.env.BASE_URL}nuevo-futbolin-instrucciones.mp4`}
+            label="Vídeo d’instruccions"
+            busy={busy}
+            onComplete={finishTournamentTransition}
+          />
+        ) : tournamentTransition ? (
+          <SingleVideoOverlay
             key={tournamentTransition}
-            className="tournament-transition"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
-            role="dialog"
-            aria-label={
-              tournamentTransition === "qualification"
-                ? "Comença la fase classificatòria"
-                : "Comença el torneig"
-            }
-          >
-            <video
-              className="tournament-transition-video"
-              src={`${import.meta.env.BASE_URL}${tournamentTransition === "qualification" ? "transicion-clasificados.mp4" : "futbolin-transicion-inicio-torneo.mp4"}`}
-              autoPlay
-              playsInline
-              onEnded={finishTournamentTransition}
-              onError={finishTournamentTransition}
-            />
-            <button
-              className="tournament-transition-skip"
-              disabled={busy}
-              onClick={finishTournamentTransition}
-            >
-              OMITIR
-            </button>
-          </motion.div>
+            src={`${import.meta.env.BASE_URL}transicion-clasificados.mp4`}
+            label="Comença la fase classificatòria"
+            busy={busy}
+            onComplete={finishTournamentTransition}
+          />
+        ) : null}
+      </AnimatePresence>
+      <AnimatePresence>
+        {drawBoardOpen && (
+          <DrawResultBoard
+            key="draw-board"
+            s={s}
+            onClose={() => setDrawBoardOpen(false)}
+          />
         )}
       </AnimatePresence>
       <audio
@@ -601,18 +630,50 @@ export function BroadcastApp() {
         <div className="footer-wordmark">
           JOC NET.<b>GRAN FALLA!</b>
         </div>
-        <nav aria-label="Vistes del torneig">
-          {views.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              disabled={!started}
-              className={view === id && started ? "selected" : ""}
-              onClick={() => changeView(id)}
-            >
-              <Icon />
-              {label}
-            </button>
-          ))}
+        <nav aria-label="Pestanyes del torneig">
+          <button
+            className={
+              !drawBoardOpen && tournamentTransition !== "sponsors"
+                ? "selected"
+                : ""
+            }
+            onClick={() => {
+              setDrawBoardOpen(false);
+              if (tournamentTransition === "sponsors") {
+                setTournamentTransition(null);
+              }
+            }}
+          >
+            <Trophy />
+            Torneig
+          </button>
+          <button
+            disabled={!hasDrawGroups}
+            className={drawBoardOpen ? "selected" : ""}
+            onClick={() => {
+              if (tournamentTransition === "sponsors" && started) {
+                setTournamentTransition(null);
+              }
+              setDrawBoardOpen(true);
+            }}
+          >
+            <Columns3 />
+            TABLA CLASIFICACIÓ
+          </button>
+          <button
+            className={
+              tournamentTransition === "sponsors" && !drawBoardOpen
+                ? "selected"
+                : ""
+            }
+            onClick={() => {
+              setDrawBoardOpen(false);
+              setTournamentTransition("sponsors");
+            }}
+          >
+            <Sparkles />
+            Empreses patrocinadores
+          </button>
         </nav>
         <div className="footer-actions">
           <button
@@ -621,20 +682,6 @@ export function BroadcastApp() {
             onClick={() => setPanel("results")}
           >
             <History />
-          </button>
-          <button
-            title="Desfer última acció"
-            aria-label="Desfer última acció"
-            onClick={() => run(undo)}
-          >
-            <RotateCcw />
-          </button>
-          <button
-            title={focusMode ? "Mostrar controls" : "Ocultar controls"}
-            aria-label={focusMode ? "Mostrar controls" : "Ocultar controls"}
-            onClick={() => setFocusMode(!focusMode)}
-          >
-            {focusMode ? <Play /> : <Pause />}
           </button>
           <time>
             {new Date(clock).toLocaleTimeString("ca-ES", {
@@ -657,7 +704,7 @@ export function BroadcastApp() {
           title={
             {
               teams: "Parelles del torneig",
-              settings: "Eines del torneig",
+              settings: "Ajustos",
               results: "Resultats i correccions",
               ties: "Desempats i classificats",
             }[panel]
@@ -669,6 +716,8 @@ export function BroadcastApp() {
               <Registration
                 s={s}
                 run={run}
+                inModal
+                onClose={() => setPanel(null)}
                 onDraw={() =>
                   run(async () => {
                     await commit(draw);
@@ -677,12 +726,36 @@ export function BroadcastApp() {
                 }
               />
             ) : panel === "settings" ? (
-              <SettingsPanel
+              <QuickSettings
                 s={s}
                 run={run}
                 confirm={confirm}
+                onPlayInstructions={() => {
+                  setPanel(null);
+                  setDrawBoardOpen(false);
+                  musicRef.current?.pause();
+                  transitionFinishing.current = false;
+                  setTournamentTransition("instructions");
+                }}
+                onAfterRewind={(target: Phase) => {
+                  setPanel(null);
+                  setDrawBoardOpen(false);
+                  setView("live");
+                  if (target === "DRAW") {
+                    musicRef.current?.pause();
+                    setTournamentTransition("sponsors");
+                  } else if (target === "SETUP") {
+                    musicRef.current?.pause();
+                    setTournamentTransition(null);
+                  } else {
+                    setTournamentTransition(null);
+                  }
+                }}
                 onReset={() => {
                   setPanel(null);
+                  setDrawBoardOpen(false);
+                  musicRef.current?.pause();
+                  setTournamentTransition(null);
                   setView("live");
                 }}
               />
@@ -818,15 +891,20 @@ function Registration({
   s,
   run,
   onDraw,
+  inModal = false,
+  onClose,
 }: {
   s: State;
   run: (fn: () => void | Promise<unknown>) => Promise<void>;
   onDraw: () => void;
+  inModal?: boolean;
+  onClose?: () => void;
 }) {
   const [name, setName] = useState(""),
     [editing, setEditing] = useState<Team | null>(null),
     [bulk, setBulk] = useState(""),
     [bulkOpen, setBulkOpen] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
   const locked = !["SETUP", "DRAW"].includes(s.phase);
   async function add(e: FormEvent) {
     e.preventDefault();
@@ -847,74 +925,102 @@ function Registration({
     });
   }
   return (
-    <div className="registration">
-      <div className="registration-main">
-        <div className="registration-title">
-          <span>01 · PREPAREM EL TORNEIG</span>
+    <div className="reg-view">
+      <div className="reg-top">
+        <div className="reg-heading">
           <h2>
-            QUI JUGA <em>ENGUANY?</em>
+            {inModal ? "GESTIÓ DE" : "QUI JUGA"}{" "}
+            <em>{inModal ? "PARELLES" : "ENGUANY?"}</em>
           </h2>
-          <p>Apunta la teua parella. Nosaltres ens encarreguem de la resta.</p>
+          <span className="reg-counter">
+            <b>{s.teams.length}</b>/30
+          </span>
         </div>
-        <form className="registration-form" onSubmit={add}>
-          <label className="pair-name pair-name-primary">
-            NOM DE LA PARELLA
-            <input
-              required
-              maxLength={80}
-              value={name}
-              disabled={locked}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Exemple: Els Esclatasangs"
-            />
-          </label>
-          <button className="arena-primary" disabled={locked} type="submit">
-            <Plus />
-            {editing ? "GUARDAR CANVIS" : "AFEGIR PARELLA"}
+
+        <form className="reg-form" onSubmit={add}>
+          <input
+            ref={inputRef}
+            required
+            maxLength={80}
+            value={name}
+            disabled={locked || (!editing && s.teams.length >= 30)}
+            onChange={(e) => setName(e.target.value)}
+            placeholder={
+              editing ? `Editar: ${editing.name}` : "Nom de la parella..."
+            }
+            aria-label="Nom de la parella"
+          />
+          <button
+            className="arena-primary reg-submit"
+            disabled={locked || (!editing && s.teams.length >= 30)}
+            type="submit"
+          >
+            {editing ? <Check /> : <Plus />}
+            {editing ? "GUARDAR" : "AFEGIR"}
           </button>
-          {editing && (
+          {editing ? (
             <button
               type="button"
-              className="arena-secondary"
+              className="arena-secondary reg-icon-btn"
               onClick={() => {
                 setEditing(null);
                 setName("");
               }}
+              aria-label="Cancel·lar edició"
             >
-              Cancel·lar edició
+              <X />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`arena-secondary reg-bulk-toggle ${bulkOpen ? "active" : ""}`}
+              disabled={locked}
+              onClick={() => setBulkOpen((v) => !v)}
+            >
+              LLISTA
             </button>
           )}
         </form>
-        <div className="registered-heading">
-          <h3>
-            <Users /> PARELLES INSCRITES <b>{s.teams.length}/30</b>
-          </h3>
-        </div>
-        {bulkOpen && (
-          <div className="registration-bulk">
-            <label>
-              Una parella per línia: només el nom de l’equip
-              <textarea
-                value={bulk}
-                onChange={(e) => setBulk(e.target.value)}
-                rows={3}
-              />
-            </label>
+      </div>
+
+      {bulkOpen && (
+        <div className="reg-bulk">
+          <textarea
+            value={bulk}
+            onChange={(e) => setBulk(e.target.value)}
+            placeholder="Una parella per línia..."
+            aria-label="Llista de parelles"
+            rows={3}
+          />
+          <div className="reg-bulk-actions">
             <button
+              type="button"
               className="arena-secondary"
+              onClick={() => {
+                setBulkOpen(false);
+                setBulk("");
+              }}
+            >
+              Tancar
+            </button>
+            <button
+              type="button"
+              className="arena-primary"
+              disabled={!bulk.trim()}
               onClick={() =>
                 run(async () => {
                   await commit((x) => {
                     for (const line of bulk
                       .split("\n")
                       .filter((l) => l.trim())) {
-                      const name = line.trim();
-                      if (!name) throw Error("Escriu el nom de cada parella.");
+                      const trimmed = line.trim();
+                      if (!trimmed)
+                        throw Error("Escriu el nom de cada parella.");
                       x = addTeam(x, {
                         id: uid(),
-                        name,
-                        player1: name,
-                        player2: name,
+                        name: trimmed,
+                        player1: trimmed,
+                        player2: trimmed,
                         shortName: "",
                         group: null,
                       });
@@ -926,69 +1032,104 @@ function Registration({
                 })
               }
             >
+              <Plus />
               AFEGIR TOTES
             </button>
           </div>
-        )}
-        <div className="registered-list">
-          {s.teams.length ? (
-            s.teams.map((t, i) => (
-              <div className="registered-team" key={t.id}>
-                <span>{String(i + 1).padStart(2, "0")}</span>
-                <button
-                  className="registered-name"
-                  disabled={locked}
-                  onClick={() => {
-                    setEditing(t);
-                    setName(t.name);
-                  }}
-                >
-                  <b>{t.name}</b>
-                </button>
-                <button
-                  title={`Retirar ${t.name}`}
-                  disabled={locked}
-                  aria-label={`Retirar ${t.name}`}
-                  onClick={() =>
-                    run(() =>
-                      commit((x) => ({
-                        ...x,
-                        teams: x.teams.filter((a) => a.id !== t.id),
-                      })),
-                    )
+        </div>
+      )}
+
+      <div className="reg-grid">
+        {s.teams.length ? (
+          s.teams.map((t, i) => (
+            <div
+              className={`reg-card ${editing?.id === t.id ? "is-editing" : ""}`}
+              key={t.id}
+            >
+              <span className="reg-num">{String(i + 1).padStart(2, "0")}</span>
+              {t.group && (
+                <i
+                  className={`reg-dot table-${t.group}`}
+                  title={`Futbolí ${t.group}`}
+                  aria-label={`Futbolí ${t.group}`}
+                />
+              )}
+              <button
+                type="button"
+                className="reg-name"
+                disabled={locked}
+                title={`Editar ${t.name}`}
+                onClick={() => {
+                  setEditing(t);
+                  setName(t.name);
+                  setBulkOpen(false);
+                  inputRef.current?.focus();
+                }}
+              >
+                <b>{t.name}</b>
+              </button>
+              <button
+                type="button"
+                className="reg-remove"
+                title={`Retirar ${t.name}`}
+                disabled={locked}
+                aria-label={`Retirar ${t.name}`}
+                onClick={() => {
+                  if (editing?.id === t.id) {
+                    setEditing(null);
+                    setName("");
                   }
-                >
-                  <X />
-                </button>
-              </div>
-            ))
-          ) : (
-            <div className="registration-empty">
-              <Users />
-              <b>La primera parella obri el torneig.</b>
-              <span>La següent podeu ser vosaltres!</span>
+                  void run(() =>
+                    commit((x) => ({
+                      ...x,
+                      teams: x.teams.filter((a) => a.id !== t.id),
+                    })),
+                  );
+                }}
+              >
+                <X />
+              </button>
             </div>
+          ))
+        ) : (
+          <div className="reg-empty">
+            <Users />
+            <b>Cap parella inscrita</b>
+            <span>Escriu el primer nom dalt</span>
+          </div>
+        )}
+      </div>
+
+      <div className="reg-footer">
+        <span className="reg-hint">
+          {editing
+            ? `Editant: ${editing.name}`
+            : s.teams.length
+              ? "Clic en una parella per editar · 6–30 parelles"
+              : "De 6 a 30 parelles"}
+        </span>
+        <div className="reg-footer-actions">
+          {inModal && onClose && (
+            <button
+              type="button"
+              className="arena-secondary reg-done"
+              onClick={onClose}
+            >
+              LLEST
+            </button>
           )}
+          <button
+            type="button"
+            className="arena-start reg-draw-btn"
+            disabled={locked}
+            onClick={onDraw}
+          >
+            <Shuffle />
+            {inModal ? "SORTEJAR DE NOU" : "REALITZAR SORTEIG"}
+            <ChevronRight />
+          </button>
         </div>
       </div>
-      <aside className="registration-side">
-        <MascotActor mood="welcome" />
-        <div className="welcome-bubble">
-          <strong>HOLA, EQUIP!</strong>
-          <p>Ho tenim tot a punt per a una gran partida.</p>
-        </div>
-        <div className="registration-side-mascot" aria-hidden="true">
-          <MascotActor mood="celebrate" />
-        </div>
-        <button className="arena-start" disabled={locked} onClick={onDraw}>
-          <Shuffle />
-          REALITZAR SORTEIG
-          <ChevronRight />
-        </button>
-        <span className="adaptive-note">
-          De 6 a 30 parelles · També amb imparells
-        </span>
-      </aside>
     </div>
   );
 }
@@ -1053,26 +1194,33 @@ function LiveBoard({
   const q = queue(s, table),
     match = q[0];
   const matchId = match?.id || `idle-${s.phase}`;
-  const draftKey = `futboli-draft-${matchId}`;
-  const [scores, setScores] = useState<string[]>(["", "", "", "", "", ""]);
-  const [confirming, setConfirming] = useState(false),
-    [error, setError] = useState(""),
+  const draftKey = `futboli-score-${matchId}`;
+  const knockout = match ? match.phase !== "GROUP_STAGE" : false;
+  const [scoreA, setScoreA] = useState("");
+  const [scoreB, setScoreB] = useState("");
+  const [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [impact, setImpact] = useState(0),
     [celebrating, setCelebrating] = useState(false);
   const previousMatch = useRef(matchId);
   useEffect(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(draftKey) || "[]");
-      setScores(
-        Array.isArray(saved) && saved.length === 6
-          ? saved
-          : ["", "", "", "", "", ""],
-      );
+      const saved = JSON.parse(localStorage.getItem(draftKey) || "null");
+      if (
+        saved &&
+        typeof saved.a === "string" &&
+        typeof saved.b === "string"
+      ) {
+        setScoreA(saved.a);
+        setScoreB(saved.b);
+      } else {
+        setScoreA("");
+        setScoreB("");
+      }
     } catch {
-      setScores(["", "", "", "", "", ""]);
+      setScoreA("");
+      setScoreB("");
     }
-    setConfirming(false);
     setError("");
     if (previousMatch.current !== matchId) {
       setCelebrating(true);
@@ -1080,57 +1228,150 @@ function LiveBoard({
       previousMatch.current = matchId;
     }
   }, [matchId, draftKey]);
-  const write = (index: number, value: string) => {
-    const next = scores.map((v, i) => (i === index ? value : v));
-    setScores(next);
-    setConfirming(false);
-    setImpact((i) => i + 1);
-    onInteraction(
-      `Futbolí ${table}: estàs anotant la partida ${Math.floor(index / 2) + 1}.`,
-    );
+
+  const persistDraft = (a: string, b: string) => {
     try {
-      localStorage.setItem(draftKey, JSON.stringify(next));
+      if (!a && !b) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify({ a, b }));
     } catch {
       /* Scores remain editable in memory. */
     }
   };
-  const completeFirst = scores.slice(0, 4).every((x) => x !== "");
-  const wins = completeFirst
-    ? Number(Number(scores[0]) > Number(scores[1])) +
-      Number(Number(scores[2]) > Number(scores[3]))
-    : null;
-  const split = completeFirst && wins === 1;
-  const gameCount = match?.phase !== "GROUP_STAGE" && split ? 3 : 2;
-  const allDone = scores.slice(0, gameCount * 2).every((x) => x !== "");
-  const pointsA = allDone
-    ? Array.from({ length: gameCount }, (_, i) =>
-        Number(Number(scores[i * 2]) > Number(scores[i * 2 + 1])),
-      ).reduce((a, b) => a + b, 0)
-    : null;
+
+  const handleScoreChange = (side: "a" | "b", rawValue: string) => {
+    const cleaned = rawValue.replace(/[^012]/g, "");
+    const digit = cleaned.slice(-1);
+    setError("");
+    setImpact((i) => i + 1);
+    if (!digit) {
+      setScoreA("");
+      setScoreB("");
+      persistDraft("", "");
+      return;
+    }
+    let nextA = scoreA;
+    let nextB = scoreB;
+    if (!knockout) {
+      // Group stage: strictly 2-0, 1-1, or 0-2.
+      const n = Number(digit);
+      const other = String(2 - n);
+      if (side === "a") {
+        nextA = digit;
+        nextB = other;
+      } else {
+        nextB = digit;
+        nextA = other;
+      }
+    } else {
+      // Knockout: best of 3 -> 2-0, 2-1, 1-2, or 0-2.
+      if (side === "a") {
+        nextA = digit;
+        if (digit === "2") {
+          nextB = scoreB === "1" ? "1" : "0";
+        } else {
+          nextB = "2";
+        }
+      } else {
+        nextB = digit;
+        if (digit === "2") {
+          nextA = scoreA === "1" ? "1" : "0";
+        } else {
+          nextA = "2";
+        }
+      }
+    }
+    setScoreA(nextA);
+    setScoreB(nextB);
+    persistDraft(nextA, nextB);
+    onInteraction(`Futbolí ${table}: marcador ${nextA}–${nextB}.`);
+  };
+
+  const clearScore = () => {
+    setScoreA("");
+    setScoreB("");
+    setError("");
+    persistDraft("", "");
+  };
+
+  const scorePairValid = (() => {
+    if (scoreA === "" || scoreB === "") return false;
+    const a = Number(scoreA);
+    const b = Number(scoreB);
+    if (!knockout) {
+      return (a === 2 && b === 0) || (a === 1 && b === 1) || (a === 0 && b === 2);
+    }
+    return (
+      (a === 2 && (b === 0 || b === 1)) ||
+      (b === 2 && (a === 0 || a === 1))
+    );
+  })();
+
+  const buildGames = (a: number, b: number): Game[] => {
+    if (!knockout) {
+      if (a === 2 && b === 0)
+        return [
+          { a: 1, b: 0 },
+          { a: 1, b: 0 },
+        ];
+      if (a === 1 && b === 1)
+        return [
+          { a: 1, b: 0 },
+          { a: 0, b: 1 },
+        ];
+      if (a === 0 && b === 2)
+        return [
+          { a: 0, b: 1 },
+          { a: 0, b: 1 },
+        ];
+      throw Error("Només s’admet 2–0, 1–1 o 0–2.");
+    }
+    if (a === 2 && b === 0)
+      return [
+        { a: 1, b: 0 },
+        { a: 1, b: 0 },
+      ];
+    if (a === 2 && b === 1)
+      return [
+        { a: 1, b: 0 },
+        { a: 0, b: 1 },
+        { a: 1, b: 0 },
+      ];
+    if (a === 1 && b === 2)
+      return [
+        { a: 1, b: 0 },
+        { a: 0, b: 1 },
+        { a: 0, b: 1 },
+      ];
+    if (a === 0 && b === 2)
+      return [
+        { a: 0, b: 1 },
+        { a: 0, b: 1 },
+      ];
+    throw Error("En eliminatòries només s’admet 2–0, 2–1, 1–2 o 0–2.");
+  };
+
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!match) return;
+    if (!match || busy) return;
     setError("");
     try {
-      if (!allDone) throw Error("Escriu els resultats de les dues partides.");
-      const games = Array.from({ length: gameCount }, (_, i) => ({
-        a: Number(scores[i * 2]),
-        b: Number(scores[i * 2 + 1]),
-      }));
-      validateGames(games, match.phase !== "GROUP_STAGE");
-      if (!confirming) {
-        setConfirming(true);
-        onInteraction(
-          `Futbolí ${table}: revisa el ${pointsA}–${gameCount - (pointsA ?? 0)} i confirma el resultat.`,
+      if (!scorePairValid) {
+        throw Error(
+          knockout
+            ? "Escriu 2–0, 2–1, 1–2 o 0–2 al marcador."
+            : "Escriu 2–0, 1–1 o 0–2 al marcador.",
         );
-        return;
       }
+      const games = buildGames(Number(scoreA), Number(scoreB));
+      validateGames(games, knockout);
       setBusy(true);
       await onSave(match, games);
       localStorage.removeItem(draftKey);
-    } catch (e) {
-      setError((e as Error).message);
-      onInteraction(`Futbolí ${table}: ${(e as Error).message}`);
+      setScoreA("");
+      setScoreB("");
+    } catch (err) {
+      setError((err as Error).message);
+      onInteraction(`Futbolí ${table}: ${(err as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -1174,137 +1415,131 @@ function LiveBoard({
               ? "APAGAT"
               : s.phase === "CHAMPION"
                 ? "FINALITZAT"
-                : "EN ESPERA"}
+                : groupPhase && progressTotal > 0 && progressDone === progressTotal
+                  ? "COMPLETAT"
+                  : "EN ESPERA"}
         </span>
       </div>
-      <div className="board-score-strip">
-        <div className="score-team">
-          <AnimatePresence mode="wait">
-            <motion.strong
-              key={match?.a || "a"}
-              initial={{ opacity: 0, x: -15 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0 }}
-            >
-              {match ? teamName(s, match.a) : "—"}
-            </motion.strong>
-          </AnimatePresence>
-        </div>
-        <div
-          className="board-points"
-          title={
-            completeFirst
-              ? "Resultat en edició, pendent de confirmar"
-              : "Partides guanyades"
-          }
-        >
-          <b>{pointsA ?? "–"}</b>
-          <i>–</i>
-          <b>{pointsA !== null ? gameCount - pointsA : "–"}</b>
-        </div>
-        <div className="score-team">
-          <AnimatePresence mode="wait">
-            <motion.strong
-              key={match?.b || "b"}
-              initial={{ opacity: 0, x: 15 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0 }}
-            >
-              {match ? teamName(s, match.b) : "—"}
-            </motion.strong>
-          </AnimatePresence>
-        </div>
-      </div>
-      <form className="board-match-zone" onSubmit={submit}>
-        <div className={`board-game-inputs ${!controls ? "readonly" : ""}`}>
-          {Array.from({ length: gameCount }, (_, i) => (
-            <label
-              className={`game-entry ${i === 2 ? "tie-game" : ""}`}
-              key={i}
-            >
-              <span>{i === 2 ? "Desempat" : `Partida ${i + 1}`}</span>
-              <input
-                aria-label={`Futbolí ${table} partida ${i + 1} local`}
-                required
-                type="number"
-                inputMode="numeric"
-                min="0"
-                max="999"
-                step="1"
-                placeholder="–"
-                value={scores[i * 2]}
-                disabled={!match || !controls || busy || confirming}
-                onChange={(e) => write(i * 2, e.target.value)}
-              />
-              <b>–</b>
-              <input
-                aria-label={`Futbolí ${table} partida ${i + 1} visitant`}
-                required
-                type="number"
-                inputMode="numeric"
-                min="0"
-                max="999"
-                step="1"
-                placeholder="–"
-                value={scores[i * 2 + 1]}
-                disabled={!match || !controls || busy || confirming}
-                onChange={(e) => write(i * 2 + 1, e.target.value)}
-              />
-            </label>
-          ))}
-          {controls && match && (
-            <div className="board-submit">
-              <button
-                className={confirming ? "confirm-result" : ""}
-                disabled={busy}
-                type="submit"
+      <form className="board-play-area" onSubmit={submit}>
+        <div className="board-score-strip">
+          <div className="score-team">
+            <AnimatePresence mode="wait">
+              <motion.strong
+                key={match?.a || "a"}
+                initial={{ opacity: 0, x: -15 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0 }}
               >
-                {confirming ? (
-                  <>
-                    <Check />
-                    CONFIRMAR {pointsA}–
-                    {pointsA !== null ? gameCount - pointsA : "–"}
-                  </>
-                ) : (
-                  <>
-                    <Check />
-                    GUARDAR RESULTAT
-                  </>
-                )}
-              </button>
-              {confirming && (
+                {match ? teamName(s, match.a) : "—"}
+              </motion.strong>
+            </AnimatePresence>
+          </div>
+          <div
+            className="board-points"
+            title={
+              knockout
+                ? "Resultat del marcador (2–0, 2–1, 1–2 o 0–2)"
+                : "Resultat del marcador (2–0, 1–1 o 0–2)"
+            }
+          >
+            <input
+              className="score-box score-box-red"
+              aria-label={`Futbolí ${table} marcador local`}
+              type="text"
+              inputMode="numeric"
+              maxLength={2}
+              placeholder="–"
+              value={scoreA}
+              disabled={!match || !controls || busy}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => handleScoreChange("a", e.target.value)}
+            />
+            <i>–</i>
+            <input
+              className="score-box score-box-blue"
+              aria-label={`Futbolí ${table} marcador visitant`}
+              type="text"
+              inputMode="numeric"
+              maxLength={2}
+              placeholder="–"
+              value={scoreB}
+              disabled={!match || !controls || busy}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => handleScoreChange("b", e.target.value)}
+            />
+          </div>
+          <div className="score-team">
+            <AnimatePresence mode="wait">
+              <motion.strong
+                key={match?.b || "b"}
+                initial={{ opacity: 0, x: 15 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0 }}
+              >
+                {match ? teamName(s, match.b) : "—"}
+              </motion.strong>
+            </AnimatePresence>
+          </div>
+        </div>
+        <div className="board-match-zone">
+          <Table3D
+            active={!!match}
+            table={table}
+            matchKey={matchId}
+            impact={impact}
+          />
+          <AnimatePresence>
+            {controls && match && scorePairValid && (
+              <motion.div
+                className="board-confirm-float"
+                initial={{ opacity: 0, y: 10, scale: 0.94 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.94 }}
+                transition={{ duration: 0.18 }}
+              >
+                <button
+                  className="confirm-result"
+                  disabled={busy}
+                  type="submit"
+                >
+                  <Check />
+                  GUARDAR {scoreA}–{scoreB}
+                  {knockout &&
+                    ((scoreA === "2" && scoreB === "1") ||
+                      (scoreA === "1" && scoreB === "2")) &&
+                    " · DESEMPAT"}
+                </button>
                 <button
                   type="button"
                   className="edit-again"
-                  onClick={() => setConfirming(false)}
-                  aria-label={`Tornar a editar futbolí ${table}`}
+                  disabled={busy}
+                  onClick={clearScore}
+                  aria-label={`Esborrar marcador futbolí ${table}`}
                 >
                   <X />
                 </button>
-              )}
-            </div>
-          )}
+              </motion.div>
+            )}
+          </AnimatePresence>
           {!match && (
             <div className="idle-caption">
               {s.phase === "CHAMPION"
                 ? "TORNEIG FINALITZAT"
                 : s.phase === "FINAL"
                   ? `LA FINAL ES JUGA AL FUTBOLÍ ${s.matches.find((m) => m.phase === "FINAL")?.table ?? 1}`
-                  : "PREPARAT PER A LA SEGÜENT RONDA"}
+                  : groupPhase &&
+                      progressTotal > 0 &&
+                      progressDone === progressTotal
+                    ? "FASE DE GRUPS COMPLETADA"
+                    : "PREPARAT PER A LA SEGÜENT RONDA"}
+            </div>
+          )}
+          {error && (
+            <div className="board-inline-error" role="alert">
+              {error}
             </div>
           )}
         </div>
-        <Table3D
-          active={!!match}
-          table={table}
-          matchKey={matchId}
-          impact={impact}
-        />
-        {error && (
-          <div className="board-inline-error" role="alert">
-            {error}
-          </div>
-        )}
       </form>
       <div className="board-next">
         <span>
@@ -1385,7 +1620,12 @@ function LiveBoard({
         <div className="board-last-result">
           <span>ÚLTIM</span>
           {teamName(s, lastMatch.a)}{" "}
-          <b>{lastMatch.games.map((g) => `${g.a}–${g.b}`).join(" / ")}</b>{" "}
+          <b>
+            {(() => {
+              const winsA = lastMatch.games.filter((g) => g.a > g.b).length;
+              return `${winsA}–${lastMatch.games.length - winsA}`;
+            })()}
+          </b>{" "}
           {teamName(s, lastMatch.b)}
         </div>
       )}

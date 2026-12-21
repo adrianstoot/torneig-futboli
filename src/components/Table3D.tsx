@@ -45,10 +45,10 @@ export function Table3D({
     renderer.toneMappingExposure = 1.1;
     node.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60);
-    camera.position.set(0.15, 9.3, 8.2);
-    camera.lookAt(0, 0, 0);
-    camera.zoom = 1.13;
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 60);
+    camera.position.set(0, 7.6, 6.9);
+    camera.lookAt(0, -0.22, 0);
+    camera.zoom = 1.28;
     const stage = new THREE.Group();
     scene.add(stage);
     const accent = [0xff253d, 0x16b8ff, 0xffd621][table - 1];
@@ -299,8 +299,12 @@ export function Table3D({
       if (!node.clientWidth || !node.clientHeight) return;
       renderer.setSize(node.clientWidth, node.clientHeight);
       camera.aspect = node.clientWidth / node.clientHeight;
-      camera.position.y = camera.aspect < 1.5 ? 11 : 9.3;
-      camera.position.z = camera.aspect < 1.5 ? 9.4 : 8.2;
+      camera.position.y = 7.6;
+      camera.position.z = 6.9;
+      camera.zoom =
+        camera.aspect < 1.9
+          ? Math.max(0.88, 1.28 * (camera.aspect / 1.9))
+          : 1.28;
       camera.updateProjectionMatrix();
     };
     const observer = new ResizeObserver(resize);
@@ -380,15 +384,15 @@ export function Table3D({
         });
         stage.rotation.y = Math.sin(t * 0.55) * 0.025;
         stage.position.x = Math.sin(t * 0.7) * 0.025;
-        camera.position.x = 0.15 + Math.sin(t * 0.38) * 0.1;
-        camera.lookAt(0, 0, 0);
+        camera.position.x = Math.sin(t * 0.38) * 0.08;
+        camera.lookAt(0, -0.22, 0);
         rim.intensity = 20 + Math.sin(t * 2.1) * 3;
       } else {
         trails.forEach((m) => (m.visible = false));
         stage.rotation.y = 0;
         stage.position.x = 0;
-        camera.position.x = 0.15;
-        camera.lookAt(0, 0, 0);
+        camera.position.x = 0;
+        camera.lookAt(0, -0.22, 0);
         rim.intensity = 12;
       }
       const hit = Math.max(0, 1 - (time - flash.current) / 1200);

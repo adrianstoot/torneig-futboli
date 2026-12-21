@@ -124,12 +124,12 @@ export function Standings({
           layout
           transition={{ duration: 0.7 }}
           key={r.id}
-          className={`ranking-row ${full ? "full" : ""} ${i < 6 ? "qualified" : ""} ${i === 5 ? "cut" : ""}`}
+          className={`ranking-row ${full ? "full" : ""} ${i < 6 ? "qualified" : ""} ${i === 5 && rows.length > 6 ? "cut" : ""}`}
         >
           <span className="rank">{i + 1}</span>
-          <span className="rank-name">
+          <span className="rank-name" title={teamName(s, r.id)}>
             {teamName(s, r.id)}
-            {r.tied && <small title="Empat pendent"> ≈</small>}
+            {r.tied && r.played > 0 && <small title="Empat pendent"> ≈</small>}
           </span>
           <span>{r.played}</span>
           {full && (

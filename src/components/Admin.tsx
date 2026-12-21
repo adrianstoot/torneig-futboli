@@ -847,47 +847,100 @@ export function ResultEditor({
   onClose: () => void;
   onSave: (games: Game[]) => Promise<void>;
 }) {
-  const [scores, setScores] = useState<string[]>(
-    [0, 1, 2].flatMap((i) => [
-      match.games[i]?.a.toString() || "",
-      match.games[i]?.b.toString() || "",
-    ]),
+  const knockout = match.phase !== "GROUP_STAGE";
+  const initialWinsA = match.games.length
+    ? match.games.filter((g) => g.a > g.b).length
+    : null;
+  const initialWinsB =
+    initialWinsA !== null ? match.games.length - initialWinsA : null;
+  const [selected, setSelected] = useState<string>(
+    initialWinsA !== null ? `${initialWinsA}-${initialWinsB}` : "",
   );
-  const [confirm, setConfirm] = useState(false),
-    [error, setError] = useState(""),
+  const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const split =
-    scores.slice(0, 4).every((x) => x !== "") &&
-    Number(scores[0]) > Number(scores[1]) !==
-      Number(scores[2]) > Number(scores[3]);
-  const count = match.phase !== "GROUP_STAGE" && split ? 3 : 2;
-  const games = () =>
-    Array.from({ length: count }, (_, i) => ({
-      a: Number(scores[i * 2]),
-      b: Number(scores[i * 2 + 1]),
-    }));
-  const wins = games().filter((g) => g.a > g.b).length;
+
+  const options: { key: string; label: string; games: Game[] }[] = knockout
+    ? [
+        {
+          key: "2-0",
+          label: "2 – 0",
+          games: [
+            { a: 1, b: 0 },
+            { a: 1, b: 0 },
+          ],
+        },
+        {
+          key: "2-1",
+          label: "2 – 1",
+          games: [
+            { a: 1, b: 0 },
+            { a: 0, b: 1 },
+            { a: 1, b: 0 },
+          ],
+        },
+        {
+          key: "1-2",
+          label: "1 – 2",
+          games: [
+            { a: 1, b: 0 },
+            { a: 0, b: 1 },
+            { a: 0, b: 1 },
+          ],
+        },
+        {
+          key: "0-2",
+          label: "0 – 2",
+          games: [
+            { a: 0, b: 1 },
+            { a: 0, b: 1 },
+          ],
+        },
+      ]
+    : [
+        {
+          key: "2-0",
+          label: "2 – 0",
+          games: [
+            { a: 1, b: 0 },
+            { a: 1, b: 0 },
+          ],
+        },
+        {
+          key: "1-1",
+          label: "1 – 1",
+          games: [
+            { a: 1, b: 0 },
+            { a: 0, b: 1 },
+          ],
+        },
+        {
+          key: "0-2",
+          label: "0 – 2",
+          games: [
+            { a: 0, b: 1 },
+            { a: 0, b: 1 },
+          ],
+        },
+      ];
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
     try {
-      if (scores.slice(0, count * 2).some((x) => !x.trim()))
-        throw Error("Completa tots els marcadors.");
-      validateGames(games(), match.phase !== "GROUP_STAGE");
-      if (!confirm) {
-        setConfirm(true);
-        return;
-      }
+      const choice = options.find((o) => o.key === selected);
+      if (!choice) throw Error("Tria un marcador vàlid.");
+      validateGames(choice.games, knockout);
       setBusy(true);
-      await onSave(games());
-    } catch (e) {
-      setError((e as Error).message);
+      await onSave(choice.games);
+    } catch (err) {
+      setError((err as Error).message);
       setBusy(false);
     }
   }
+
   return (
     <Dialog
-      title={`${confirm ? "Confirmar resultat" : "Introduir resultat"} · Futbolí ${match.table}`}
+      title={`Corregir resultat · Futbolí ${match.table}`}
       onClose={onClose}
     >
       <div className="editor-teams">
@@ -896,81 +949,37 @@ export function ResultEditor({
         <strong>{teamName(s, match.b)}</strong>
       </div>
       <form onSubmit={submit}>
-        {Array.from({ length: count }, (_, i) => (
-          <div
-            className={`score-input-row ${i === 2 ? "tiebreak" : ""}`}
-            key={i}
-          >
-            <span>{i === 2 ? "DESEMPAT" : `PARTIDA ${i + 1}`}</span>
-            <input
-              aria-label={`Partida ${i + 1}, ${teamName(s, match.a)}`}
-              autoFocus={i === 0}
-              required
-              type="number"
-              min="0"
-              max="999"
-              step="1"
-              value={scores[i * 2]}
-              disabled={confirm}
-              onChange={(e) =>
-                setScores(
-                  scores.map((v, j) => (j === i * 2 ? e.target.value : v)),
-                )
-              }
-            />
-            <b>—</b>
-            <input
-              aria-label={`Partida ${i + 1}, ${teamName(s, match.b)}`}
-              required
-              type="number"
-              min="0"
-              max="999"
-              step="1"
-              value={scores[i * 2 + 1]}
-              disabled={confirm}
-              onChange={(e) =>
-                setScores(
-                  scores.map((v, j) => (j === i * 2 + 1 ? e.target.value : v)),
-                )
-              }
-            />
-          </div>
-        ))}
-        {count === 3 && (
-          <p className="hint">
-            Empat 1–1: el guanyador de la tercera partida passa de ronda.
-          </p>
-        )}
-        {confirm && (
-          <div className="result-summary">
-            <b>
-              {match.phase === "GROUP_STAGE"
-                ? `Punts: ${teamName(s, match.a)} +${wins} · ${teamName(s, match.b)} +${count - wins}`
-                : `Passa: ${teamName(s, wins > count / 2 ? match.a : match.b)}`}
-            </b>
-            <p>
-              El resultat es guardarà i el següent partit començarà a la TV.
-            </p>
-          </div>
-        )}
+        <div className="score-preset-grid">
+          {options.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              className={`score-preset-btn ${selected === opt.key ? "active" : ""}`}
+              onClick={() => {
+                setSelected(opt.key);
+                setError("");
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
         {error && (
           <p role="alert" className="form-error">
             {error}
           </p>
         )}
         <div className="dialog-actions">
-          {confirm && (
-            <button
-              type="button"
-              className="button subtle"
-              onClick={() => setConfirm(false)}
-            >
-              Tornar a editar
-            </button>
-          )}
-          <button type="submit" disabled={busy} className="button yellow">
+          <button type="button" className="button subtle" onClick={onClose}>
+            Cancel·lar
+          </button>
+          <button
+            type="submit"
+            disabled={busy || !selected}
+            className="button yellow"
+          >
             <Check size={18} />
-            {confirm ? "CONFIRMAR RESULTAT" : "REVISAR RESULTAT"}
+            GUARDAR RESULTAT
           </button>
         </div>
       </form>
@@ -1023,7 +1032,12 @@ export function Results({
                 </b>
                 <small>{phaseNames[m.phase]}</small>
               </div>
-              <strong>{m.games.map((g) => `${g.a}–${g.b}`).join(" / ")}</strong>
+              <strong>
+                {(() => {
+                  const winsA = m.games.filter((g) => g.a > g.b).length;
+                  return `${winsA}–${m.games.length - winsA}`;
+                })()}
+              </strong>
               <button
                 className="button subtle"
                 onClick={() => {
@@ -1081,7 +1095,7 @@ export function TieResolver({ s, run }: { s: State; run: Run }) {
     "GROUP_STAGE_COMPLETE",
   ].includes(s.phase);
   return (
-    <details className="tie-resolver">
+    <details className="tie-resolver" open={tied}>
       <summary>
         {tied
           ? "≈ Hi ha empats pendents · Resolució manual"
